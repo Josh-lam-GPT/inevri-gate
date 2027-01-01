@@ -1,22 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Server-only helper for a Fetch-compatible Base44 route. Copy this file and
 // src/gate.mjs into the same folder layout inside your server code.
-import { createFetchMonitor } from '../src/gate.mjs'
+import { createFetchMonitor, privateReport } from '../src/gate.mjs'
 
 const cookieName = '__Host-inevri-gate'
 const emptyVisits = () => ({ issued: 0, resumed: 0, expired: 0, evicted: 0, rejected: 0 })
 
 function responseCookies(headers) {
   return headers.getSetCookie?.().join(', ') ?? headers.get('set-cookie') ?? ''
-}
-
-// Accept a narrow cache policy. A shared response must never carry a visit key.
-function privateReport(headers) {
-  const policy = headers.get('cache-control')?.toLowerCase().split(',').map(s => s.trim())
-  if (!policy?.includes('private') || !policy.includes('no-store') ||
-      !policy.every(s => /^(?:private|no-store|no-cache|max-age=0|must-revalidate|no-transform)$/.test(s))) return false
-  return !['cdn-cache-control', 'surrogate-control', 'cloudflare-cdn-cache-control',
-    'vercel-cdn-cache-control'].some(name => headers.has(name))
 }
 
 function eligibleOrigin(request, response, resource) {

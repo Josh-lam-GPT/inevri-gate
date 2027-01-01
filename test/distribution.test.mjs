@@ -125,13 +125,16 @@ test('only an opted-in, non-cacheable report can issue a receipt', () => {
 // Exercise the package's generated snippet with a local substitute for fetch.
 // The test only constructs Request objects and never opens a connection.
 function captureReceipt(script, webdriver) {
-  const body = script.match(/^<script[^>]*>([\s\S]*)<\/script>$/)
-  assert.ok(body)
+  const prefix = `<script nonce="${nonce}">`
+  const suffix = '</script>'
+  assert.ok(script.startsWith(prefix) && script.endsWith(suffix))
+  const body = script.slice(prefix.length, -suffix.length)
+  assert.ok(!body.includes('<'))
   const window = {}
   window.top = window
   let onLoad
   let call
-  runInNewContext(body[1], {
+  runInNewContext(body, {
     window,
     document: { prerendering: false },
     navigator: { webdriver },
@@ -225,4 +228,46 @@ test('separate deployments do not share short-lived reading history', () => {
   assert.equal(last.newAlert,true)
   assert.equal(last.agentEvidence,'unknown')
   assert.equal(last.enforcement,'none')
+})
+
+test('optional receipts require an explicitly private, unshared response', () => {
+  const cases = [
+    ['no-store', null, false],
+    ['private', null, false],
+    ['private, no-store, public', null, false],
+    ['private, no-store, s-maxage=60', null, false],
+    ...['cdn-cache-control', 'surrogate-control', 'cloudflare-cdn-cache-control',
+      'vercel-cdn-cache-control'].map(header => ['private, no-store', header, false]),
+    ['PRIVATE, NO-STORE, max-age=0', null, true],
+    ['no-store, private', null, true],
+  ]
+  for (const [policy, override, allowed] of cases) {
+    const monitor = createFirstPartyMonitor()
+    const response = documentResponse(policy)
+    if (override) response.headers.set(override, 'max-age=60')
+    const before = [...response.headers]
+    const { script, event } = monitor.record(documentRequest(), response, report, nonce)
+    assert.equal(Boolean(script), allowed, override || policy)
+    assert.equal(monitor.snapshot().firstParty.pending, Number(allowed))
+    assert.equal(monitor.snapshot().responses, 1)
+    assert.equal(event.enforcement, 'none')
+    assert.equal(event.agentEvidence, 'unknown')
+    assert.deepEqual([...response.headers], before)
+    assert.equal(response.bodyUsed, false)
+  }
+})
+
+test('non-empty receipts stay uncounted without reading the body or consuming a pending token', () => {
+  const monitor = createFirstPartyMonitor()
+  const { script } = monitor.record(documentRequest(), documentResponse(), report, nonce)
+  const receipt = captureReceipt(script, true)
+  const withBody = new Request(receipt.url, {
+    method: 'POST', headers: receipt.headers, body: new Uint8Array([1]),
+  })
+  assert.equal(monitor.handle(withBody).status, 204)
+  assert.equal(withBody.bodyUsed, false)
+  assert.equal(monitor.snapshot().firstParty.browserAutomation, 0)
+  assert.equal(monitor.snapshot().firstParty.pending, 1)
+  assert.equal(monitor.handle(receipt).status, 204)
+  assert.equal(monitor.snapshot().firstParty.browserAutomation, 1)
 })

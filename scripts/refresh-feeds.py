@@ -2,7 +2,9 @@
 """Refresh the embedded network lists, without starting the server.
 
 Python 3.11+ and curl 7.83+. Use --check to validate live responses without
-changing the snapshot. No network requests are made on the visitor path.
+changing the snapshot. --report writes only to dist/feed-refresh.json in this
+copy of Gate. Capture stdout for a different destination. No network requests
+are made on the visitor path.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -14,13 +16,16 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
+import stat
 import subprocess
-import tempfile
 import time
 import tomllib
 
 
-WORKER = Path(__file__).resolve().parents[1] / "src/gate.mjs"
+ROOT = Path(__file__).resolve().parents[1]
+WORKER = ROOT / "src/gate.mjs"
+REPORT = ROOT / "dist/feed-refresh.json"
 SAIL = "https://claude.com/.well-known/sail"
 SOURCES = {
     "GPTBot": "https://openai.com/gptbot.json",
@@ -190,31 +195,74 @@ def refresh(old):
     return feeds, results
 
 
+def validate_target(path):
+    require(path in (WORKER, REPORT), "unexpected updater destination")
+    require(path.parent.resolve(strict=True) == path.parent, "linked output directory")
+    require(path.resolve() == path and not path.is_symlink(), "linked output file")
+    if path.exists():
+        require(path.is_file(), "expected a regular file")
+
+
+def read_worker():
+    validate_target(WORKER)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(WORKER, flags), "rb") as handle:
+        info = os.fstat(handle.fileno())
+        require(stat.S_ISREG(info.st_mode), "expected a regular worker")
+        return handle.read(), info.st_mode & 0o777
+
+
 def write_atomic(path, data, original=None):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-        tmp = Path(handle.name)
-        try:
+    validate_target(path)
+    # Pin the directory on POSIX. Both basenames are controlled by the updater.
+    directory = None
+    target = path.name
+    tmp = ".gate-" + secrets.token_hex(16) + ".tmp"
+    if os.name == "posix":
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    else:
+        target = path
+        tmp = path.parent / tmp
+    created = False
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        fd = os.open(tmp, flags, 0o600, dir_fd=directory)
+        created = True
+        with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
-            os.fsync(handle.fileno())
-            handle.close()
             if original is not None:
-                require(path.read_bytes() == original, "worker changed during refresh")
-                tmp.chmod(path.stat().st_mode & 0o777)
-            os.replace(tmp, path)
+                current, mode = read_worker()
+                require(current == original, "worker changed during refresh")
+                if hasattr(os, "fchmod"):
+                    os.fchmod(handle.fileno(), mode)
+            os.fsync(handle.fileno())
+        validate_target(path)
+        if directory is not None:
+            require(os.path.samestat(os.fstat(directory), path.parent.stat()), "output directory changed")
+        os.replace(tmp, target, src_dir_fd=directory, dst_dir_fd=directory)
+        created = False
+    finally:
+        try:
+            if created:
+                os.unlink(tmp, dir_fd=directory)
         finally:
-            tmp.unlink(missing_ok=True)
+            if directory is not None:
+                os.close(directory)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="validate only, leave the worker untouched")
-    parser.add_argument("--report", type=Path, help="write JSON results including source SHA-256 and expiry")
+    parser.add_argument("--report", nargs="?", const=REPORT, type=Path,
+                        help="write JSON results to dist/feed-refresh.json in this Gate directory")
     args = parser.parse_args()
     if args.report:
-        require(args.report.resolve() not in {WORKER, Path(__file__).resolve()}, "invalid report path")
-        require(args.report.parent.is_dir(), "report directory missing")
-    original = WORKER.read_bytes()
+        if args.report not in (REPORT.relative_to(ROOT), REPORT):
+            parser.error("--report only accepts dist/feed-refresh.json. For other locations, capture stdout.")
+        REPORT.parent.mkdir(mode=0o700, exist_ok=True)
+        validate_target(REPORT)
+    original, _ = read_worker()
     source = original.decode("utf-8")
     marker = "const feeds = "
     require(source.count(marker) == 1, "ambiguous feed table")
@@ -235,7 +283,7 @@ def main():
               "feeds": rows}
     output = json.dumps(report, indent=2) + "\n"
     if args.report:
-        write_atomic(args.report, output.encode())
+        write_atomic(REPORT, output.encode())
     print(output, end="")
     return 0 if ok else 1
 

@@ -388,6 +388,15 @@ fetch("${endpoint}",{method:"POST",mode:"same-origin",credentials:"omit",referre
 }catch{}})()</script>`
 }
 
+// Accept a narrow cache policy. Shared responses must never carry receipt tokens or visit keys.
+export function privateReport(headers) {
+  const policy = headers.get('cache-control')?.toLowerCase().split(',').map(s => s.trim())
+  if (!policy?.includes('private') || !policy.includes('no-store') ||
+      !policy.every(s => /^(?:private|no-store|no-cache|max-age=0|must-revalidate|no-transform)$/.test(s))) return false
+  return !['cdn-cache-control', 'surrogate-control', 'cloudflare-cdn-cache-control',
+    'vercel-cdn-cache-control'].some(name => headers.has(name))
+}
+
 export function createFirstPartyMonitor({capacity, groups} = {}) {
   const monitor = createFetchMonitor({capacity, groups})
   const pending = new Map()
@@ -415,7 +424,7 @@ export function createFirstPartyMonitor({capacity, groups} = {}) {
           event?.clientSignal !== 'headless_document' ||
           !['same_origin_headless', 'direct_headless'].includes(event.documentEvidence) ||
           !/^text\/html(?:\s*;|$)/i.test(res.headers.get('content-type') || '') ||
-          !/(?:^|,)\s*no-store\s*(?:,|$)/i.test(res.headers.get('cache-control') || '') ||
+          !privateReport(res.headers) ||
           res.headers.has('content-disposition') ||
           /preview|prefetch|prerender/i.test([headers.get('purpose'),headers.get('sec-purpose')].join(' ')) ||
           typeof nonce !== 'string' || !/^[A-Za-z0-9+/_=-]{16,128}$/.test(nonce)) return skip()
@@ -437,7 +446,7 @@ export function createFirstPartyMonitor({capacity, groups} = {}) {
     try {
       const h = req.headers
       const token = h.get('x-gate-observation')
-      if (req.method !== 'POST' || !token || token.length !== 36 ||
+      if (req.method !== 'POST' || req.body != null || !token || token.length !== 36 ||
           h.get('sec-fetch-site') !== 'same-origin' || h.get('sec-fetch-mode') !== 'same-origin' ||
           h.get('sec-fetch-dest') !== 'empty' || h.has('cookie') || h.has('authorization') ||
           h.has('referer') || h.has('transfer-encoding') || h.has('content-type') ||

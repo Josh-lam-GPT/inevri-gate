@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync,
-  rmSync, symlinkSync, writeFileSync,
+  renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, parse, resolve } from 'node:path'
 import { test } from 'node:test'
 
 const release = resolve(import.meta.dirname, '..')
@@ -77,7 +77,7 @@ function fixture(t) {
     assert.notEqual(result.status, 0, 'Expected refusal for ' + [target, ...args].join(' '))
     unchanged(before, snapshot(directory))
   }
-  return { directory, app, put, install, refuse }
+  return { directory, app, put, install, refuse, run }
 }
 
 test('default install copies the release into a fresh app, preserves existing files and is repeatable', t => {
@@ -162,4 +162,37 @@ test('an unrecognised option or unsupported project leaves the app unchanged', t
   refuse(app, '--unknown')
   put('package.json', JSON.stringify({ name: 'different-app', dependencies: {} }))
   refuse(app)
+})
+
+test('explicit app selection confines files to the selected project, even with spaces', t => {
+  const { directory, app, run } = fixture(t)
+  const before = readdirSync(directory)
+  const result = run('./fresh app', '--demo')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(contents(join(app, demo)), contents(join(release, 'base44/report.js')))
+  assert.deepEqual(readdirSync(directory), before)
+  const first = snapshot(directory)
+  assert.equal(run(app, '--demo').status, 0)
+  unchanged(first, snapshot(directory))
+})
+
+test('rejects filesystem roots, parent traversal and non-directory targets before writing', t => {
+  const { app, refuse } = fixture(t)
+  refuse(parse(app).root)
+  refuse('fresh app/../fresh app', '--demo')
+  refuse(app + '/src/..')
+  refuse(join(app, 'package.json'))
+})
+
+test('rejects references through an ancestor alias or a linked prerequisite directory', t => {
+  const { directory, app, refuse } = fixture(t)
+  const kind = process.platform === 'win32' ? 'junction' : 'dir'
+  const alias = join(directory, 'alias')
+  symlinkSync(directory, alias, kind)
+  refuse(join(alias, 'fresh app'), '--demo')
+  const auth = join(app, 'src/components/auth')
+  const moved = join(directory, 'auth')
+  renameSync(auth, moved)
+  symlinkSync(moved, auth, kind)
+  refuse(app, '--demo')
 })
