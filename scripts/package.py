@@ -11,6 +11,10 @@ FILES = (
     '.gitattributes', '.gitignore', 'CHANGELOG.md', 'CONTRIBUTING.md',
     'FIRST_PARTY.md', 'LICENSE', 'README.md', 'SECURITY.md', 'package.json',
     'src/gate.mjs', 'examples/base44.mjs', 'examples/node.mjs',
+    'base44/authed.jsx', 'base44/dashboard.css', 'base44/dashboard.jsx',
+    'base44/gate-dashboard.jsx', 'base44/report.js', 'base44/server-fns.js',
+    'base44/summary.server.mjs', 'scripts/install-base44.mjs',
+    'test/base44.test.mjs', 'test/dashboard.test.mjs', 'test/install.test.mjs',
     'scripts/package.py', 'scripts/refresh-feeds.py', 'test/distribution.test.mjs',
 )
 
