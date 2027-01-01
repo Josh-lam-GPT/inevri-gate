@@ -1,0 +1,15 @@
+{
+  "name": "inevri-gate-passive",
+  "version": "1.0.0-beta.1",
+  "description": "Self-hosted, passive observations of automation signals in Fetch-compatible servers.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": "./src/gate.mjs" },
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node examples/node.mjs",
+    "archive": "python3 scripts/package.py"
+  }
+}
