@@ -205,7 +205,7 @@ test('the Base44 helper returns the original response and does not join ungroupe
   const input = new Request(origin)
   const output = documentResponse()
   for (const resource of ['item-a', 'item-b', 'item-c']) {
-    const { response, event } = observeReport(input, output, { resource })
+    const { response, event } = observeReport(input, output, { resource, automatic: false })
     assert.strictEqual(response, output)
     assert.equal(event.distinct60, null)
     assert.equal(event.newAlert, false)
