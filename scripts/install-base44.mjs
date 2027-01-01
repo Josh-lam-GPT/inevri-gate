@@ -17,34 +17,44 @@ function enterApp(target) {
   if (process.cwd() !== canonical || realpathSync('.') !== canonical) throw Error('App directory changed')
 }
 
-// Check every component, including existing parents during the write pass.
-// Never ask recursive mkdir to descend through an unchecked directory.
+// Open first. Validate the handle, then read through that same handle.
+// O_NONBLOCK prevents a non-regular file from hanging the installer.
+function readRegular(path) {
+  let fd
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  } catch (error) {
+    if (error.code === 'ENOENT' && !lstatSync(path, { throwIfNoEntry: false })) return null
+    throw error
+  }
+  try {
+    const file = fstatSync(fd, { bigint: true })
+    const entry = lstatSync(path, { bigint: true })
+    if (!file.isFile() || !entry.isFile() || entry.dev !== file.dev || entry.ino !== file.ino ||
+        realpathSync(path) !== resolve(path)) throw Error('Expected a stable regular file at ' + path)
+    return readFileSync(fd, 'utf8')
+  } finally { closeSync(fd) }
+}
+
+// Check each parent during both preflight and installation.
 function inspect(name, createParents = false) {
   const parts = name.split('/')
   if (parts.some(part => !/^[a-zA-Z0-9_$-][a-zA-Z0-9_$.-]*$/.test(part))) throw Error('Invalid install path')
-  let path = ''
-  for (const [index, part] of parts.entries()) {
-    path = join(path, part)
-    const last = index === parts.length - 1
-    let stat = lstatSync(path, { throwIfNoEntry: false })
-    if (!stat && createParents && !last) {
-      mkdirSync(path)
-      stat = lstatSync(path)
+  const leaf = parts.pop()
+  let parent = ''
+  for (const part of parts) {
+    parent = join(parent, part)
+    let stat = lstatSync(parent, { throwIfNoEntry: false })
+    if (!stat && createParents) {
+      mkdirSync(parent)
+      stat = lstatSync(parent)
     }
     if (!stat) return null
-    if (stat.isSymbolicLink() || realpathSync(path) !== resolve(path)) throw Error('Refusing a link in ' + name)
-    if (!last) {
-      if (!stat.isDirectory()) throw Error('Path conflict at ' + path)
-      continue
+    if (!stat.isDirectory() || realpathSync(parent) !== resolve(parent)) {
+      throw Error('Expected a real directory at ' + parent)
     }
-    if (!stat.isFile()) throw Error('Expected a regular file at ' + path)
-    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-    try {
-      const file = fstatSync(fd)
-      if (!file.isFile() || file.dev !== stat.dev || file.ino !== stat.ino) throw Error('File changed at ' + path)
-      return readFileSync(fd, 'utf8')
-    } finally { closeSync(fd) }
   }
+  return readRegular(join(parent, leaf))
 }
 
 function install(args) {
@@ -71,8 +81,8 @@ function install(args) {
   const pending = []
   for (const [from, to] of files) {
     const path = join(source, from)
-    if (realpathSync(path) !== path) throw Error('Unexpected source file')
-    const content = readFileSync(path, 'utf8')
+    const content = readRegular(path)
+    if (content === null) throw Error('Missing source file at ' + from)
     const existing = inspect(to)
     if (existing === null) pending.push([to, content])
     else if (existing !== content) throw Error('Refusing to replace ' + to)
