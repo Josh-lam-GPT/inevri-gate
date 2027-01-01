@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.0.0-beta.2 · Private candidate
+
+- Group eligible Base44 reports automatically through a short-lived, host-only cookie. Keep existing host buckets and support an explicit cookieless mode.
+- Install an admin-only aggregate dashboard with the standard Base44 login gate. Include a separate optional four-report sample.
+- Make the core module compatible with the stock Base44 lint rules. Keep the original scoring, windows, alert suppression and attribution logic.
+
 ## 1.0.0-beta.1 · Passive Community
 
 First prerelease of the self-hosted passive package. This is a separate package from the earlier action-disclosure demo.

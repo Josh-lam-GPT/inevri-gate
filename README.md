@@ -1,10 +1,10 @@
 # INEVRI Gate Community
 
-A self-hosted monitor for Fetch-compatible servers. Gate records signs of automated browsing and leaves the visitor's response unchanged. The default integration runs on your server without browser code, cookies, challenges or a vendor account.
+Gate observes completed responses on your own server. It never challenges, blocks or redirects visitors. The core runs without cookies. The Base44 helper adds a short-lived first-party cookie on eligible private reports for automatic visit grouping.
 
-**Passive beta 1** · MIT · JavaScript ES modules · Node.js 24 for the examples · No runtime dependencies
+**Community beta 2** · MIT · JavaScript modules · Node.js 24 for examples and installation · No additional runtime packages
 
-This is the first release of the passive package, `inevri-gate-passive`. Install it alongside your existing handler. Earlier disclosure demos have a different API. This package does not prompt visitors or enforce access decisions.
+A software signal can support an automation alert. Provider identity and AI involvement remain unknown without separate evidence.
 
 ## Try it locally
 
@@ -41,22 +41,43 @@ export function observePage(request, response, resource, bucket) {
 - Choose `page`, `report`, `api` or `file` for the default groups. The monitor ignores unsupported groups, speculative reads, non-success responses and unsupported methods. A null result means no observation.
 - Use `gate.snapshot()` for local counters and `gate.clear()` to reset them. Counters and recent read histories live in the current process. Keep snapshots behind your own administrative controls.
 
-### Base44 server routes
+## Install on Base44
 
-Use a server-side route that receives a Fetch Request and produces a Fetch Response. Copy the two files `src/gate.mjs` and `examples/base44.mjs` into your server project, retaining their relative layout. Never import the monitor in a React component. Adapt the completed response step of your handler.
+Use a Base44 TanStack Start app with the standard auth middleware and AuthGate. Extract this ZIP **outside** the app. From the extracted directory run the installer with the target app path. Use a fresh private app for the optional four-report demo.
+
+```sh
+node scripts/install-base44.mjs /path/to/app --demo
+cd /path/to/app
+npm run lint
+npm run build
+```
+
+1. Open the private app preview in its own tab. Sign in with an app admin account and open `/gate-dashboard`. A new worker starts at zero.
+2. Visit `/api/gate-demo/harbour`, then choose **Next report** three times. Return to the dashboard and choose **Refresh**. With cookies enabled on one worker, expect four more responses and one visit started. A normal browser need not trigger an alert.
+3. For a controlled software check, use a cookie-preserving client with access to the private app. A supported HTTP client reading three distinct reports within 15 seconds should trigger one alert. A fourth qualifying read can increase the flagged response total without a second alert. Keep the existing access controls in place.
+4. Omit `--demo` for a normal installation. To remove an installed demo, delete only the sample route `src/routes/api/gate-demo/$report.js`. The installer leaves the home page, auth configuration and existing handlers alone. It refuses conflicting files. It makes no network calls and never publishes.
+
+### Connect your own reports
+
+In a **server** route, call the installed helper once, after your handler makes the successful response. Use a different opaque resource label for each report. The dashboard reads this same module. Only routes you connect are measured.
 
 ```js
-import { observeReport } from './examples/base44.mjs'
+import { observeReport } from '@/lib/inevri-gate/examples/base44.mjs'
 
-export function finishReport(request, response) {
-  const { response: original } = observeReport(request, response, {
-    resource: 'catalogue'
-  })
-  return original
+export function finishReport(request, response, resource) {
+  return observeReport(request, response, { resource }).response
 }
 ```
 
-No new routes or secrets are needed for the default integration. If your project only exposes client-side code, install the monitor in the upstream server instead.
+Automatic grouping requires a same-origin or direct GET over HTTPS (loopback HTTP for development), a valid label and a writable, unshared response with `Cache-Control: private, no-store`. The helper adds one random `__Host-inevri-gate` cookie with a fixed 600-second life, Secure, HttpOnly, SameSite=Lax, Path=/ and no Domain. Status, body and existing cookies stay intact. Do not change the cache policy of shared content to enable grouping.
+
+A returned cookie must match a live entry from the same origin and worker. Missing cookies start separate visits. A blocked cookie can inflate visits started. Invalid, expired and foreign keys stay ungrouped. Gate never guesses continuity from a shared address or browser type. Pass `automatic: false` on every call to disable cookie use, or pass your existing trusted opaque `bucket`. For a custom instance use `createGate({ automatic: false })` and wire its snapshot into the server reader as well. Review your privacy disclosure and applicable consent choices before enabling visit storage.
+
+### Private dashboard
+
+The signed-in page uses the app's login gate. Every load and refresh also requires a Base44 app administrator on the server. The server returns only aggregate counters with private, no-store caching. Refresh after returning to a hidden tab or after five minutes. This view covers the current worker since it started. Restarts reset the counters. Requests routed to different workers can produce incomplete counts. There is no central collection or history database.
+
+**Upgrading from beta.1** · Remove the two old imports after reconnecting their routes to the installed helper. Do not run both versions on one response. Remove stale copies after reviewing local changes. Keep the existing host auth checks. A client-only app needs an upstream server.
 
 ## Interpret the evidence
 
