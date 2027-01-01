@@ -1,0 +1,53 @@
+name: Community security
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Gate security tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check the server, visit, receipt, installer and dashboard controls
+        run: node --test test/*.test.mjs
+      - name: Verify updater output boundaries offline
+        run: python3 test/updater_test.py
+      - name: Validate the release allowlist and test the packaged files
+        run: |
+          set -eu
+          python3 scripts/package.py
+          (cd dist && sha256sum -c *.zip.sha256)
+          unzip -q dist/*.zip -d "$RUNNER_TEMP/gate"
+          cd "$RUNNER_TEMP"/gate/inevri-gate-community-*
+          node --test test/*.test.mjs
+
+  dependencies:
+    name: Gate dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+          comment-summary-in-pr: never
+          warn-only: false
