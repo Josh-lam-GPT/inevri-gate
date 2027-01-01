@@ -353,7 +353,7 @@ function hostSnapshot(request, context={}) {
   try {
     signed=tri(context?.signedAgent)
     hostProvider=signed===true && context?.verifiedChatGPT===true?'ChatGPT':null
-  } catch {}
+  } catch { /* Missing host evidence stays unknown. */ }
   let network = 'unknown', networkClient=null
   try {
     const matched = identifyProvider({userAgent:request.headers.get('user-agent'),
@@ -361,7 +361,7 @@ function hostSnapshot(request, context={}) {
     if (matched.verified) { network = 'range-match'; networkClient=matched.provider }
     else if (['range-mismatch','untrusted-ip','stale-ranges'].includes(matched.reason))
       network=matched.reason
-  } catch {}
+  } catch { /* Missing host evidence stays unknown. */ }
   return Object.freeze({nativeSigned,verifiedBot,category:kind,chatgptDetection:detection,
     hostSigned:signed,hostProvider,
     network,networkClient})
@@ -405,7 +405,7 @@ export function createFirstPartyMonitor({capacity, groups} = {}) {
   function record(req, res, context, nonce) {
     let event = null
     let host = null
-    try { host=hostSnapshot(req,context) } catch {}
+    try { host=hostSnapshot(req,context) } catch { /* Missing host evidence stays unknown. */ }
     const skip = () => ({event, host, script: ''})
     try {
       const {group, resource, bucket} = context
@@ -419,13 +419,13 @@ export function createFirstPartyMonitor({capacity, groups} = {}) {
           res.headers.has('content-disposition') ||
           /preview|prefetch|prerender/i.test([headers.get('purpose'),headers.get('sec-purpose')].join(' ')) ||
           typeof nonce !== 'string' || !/^[A-Za-z0-9+/_=-]{16,128}$/.test(nonce)) return skip()
-      const origin = new URL(req.url).origin
+      const origin = new globalThis.URL(req.url).origin
       if (origin === 'null') return skip()
       const now = Date.now()
       expire(now)
       totals.eligible++
       if (pending.size >= limit) { totals.dropped++; return skip() }
-      const token = crypto.randomUUID()
+      const token = globalThis.crypto.randomUUID()
       pending.set(token, {origin, until:now + ttl})
       return {event, host, script:scriptFor(nonce, token)}
     } catch { return skip() }
@@ -453,7 +453,7 @@ export function createFirstPartyMonitor({capacity, groups} = {}) {
   }
   function handle(req) {
     receive(req)
-    return new Response(null, {status:204, headers:{'Cache-Control':'no-store'}})
+    return new globalThis.Response(null, {status:204, headers:{'Cache-Control':'no-store'}})
   }
   function snapshot() {
     expire(Date.now())
