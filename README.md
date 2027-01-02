@@ -2,7 +2,7 @@
 
 Gate observes completed responses on your own server. It never challenges, blocks or redirects visitors. The core runs without cookies. The Base44 helper adds a short-lived first-party cookie on eligible private reports for automatic visit grouping.
 
-**Community beta 2** · MIT · JavaScript modules · Node.js 24 for examples and installation · No additional runtime packages
+**Community beta 3** · MIT · JavaScript modules · Node.js 24 for examples and installation · No additional runtime packages
 
 A software signal can support an automation alert. Provider identity and AI involvement remain unknown without separate evidence.
 

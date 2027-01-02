@@ -1,6 +1,12 @@
 # Release notes
 
-## 1.0.0-beta.2 · Private candidate
+## 1.0.0-beta.3 · Community security hardening
+
+- Harden updater and installer file handling and receipt validation.
+- Preserve the original detection threshold, alert suppression and passive behavior.
+- Keep provider identity unknown without independent evidence.
+
+## 1.0.0-beta.2 · Community prerelease
 
 - Group eligible Base44 reports automatically through a short-lived, host-only cookie. Keep existing host buckets and support an explicit cookieless mode.
 - Install an admin-only aggregate dashboard with the standard Base44 login gate. Include a separate optional four-report sample.
